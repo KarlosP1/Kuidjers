@@ -92,10 +92,30 @@
   /* ---------- Loja ---------- */
   [hidden]{display:none!important}
   td.comprar{text-align:right}
+  /* ---------- Página do produto ---------- */
+  .item-nome a,.foto a{display:block;-webkit-tap-highlight-color:transparent}
+  .item-nome a:hover{color:var(--azul);text-decoration:underline}
+  .item-nome a:focus-visible,.foto a:focus-visible{outline:2px solid var(--azul);outline-offset:3px}
+  .foto a,.foto a img{width:100%;height:100%}
+  .produto{position:fixed;inset:0;z-index:92;background:#fff;overflow-y:auto;display:flex;flex-direction:column}
+  body.produto-aberto{overflow:hidden}
+  body.produto-aberto .lj-barra{z-index:95}
+  .produto-voltar{position:fixed;top:14px;left:14px;z-index:2;background:#fff;color:var(--azul-escuro);border:0;font-weight:800;padding:10px 18px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+  .produto-voltar:focus-visible{outline:2px solid var(--amarelo);outline-offset:3px}
+  .produto-foto{flex:0 0 auto;height:52vh;min-height:240px;position:relative;overflow:hidden}
+  .produto-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .produto-info{width:100%;max-width:560px;margin:0 auto;padding:26px 22px 100px;display:flex;flex-direction:column;gap:14px}
+  .produto-info h2{font-size:clamp(1.8rem,7vw,2.6rem);line-height:1.1;font-weight:900;color:var(--azul-escuro)}
+  .produto-preco{font-size:1.7rem;font-weight:900;color:var(--azul)}
+  .produto-desc{font-size:1.1rem;color:#3b4254}
+  @media (min-width:900px){
+    .produto{flex-direction:row;overflow:hidden}
+    .produto-foto{flex:1.2;height:100%}
+    .produto-info{flex:1;margin:auto;padding:40px 56px;max-height:100%;overflow-y:auto}
+  }
   .lj-portao{display:none;position:fixed;inset:0;z-index:200;overflow-y:auto;padding:20px;background:linear-gradient(135deg,#0b2149 0%,#164a9c 60%,#1f63c9 100%)}
   body.bloqueado{overflow:hidden}
   body.bloqueado .lj-portao{display:flex}
-  body.carregando .lj-cartao{visibility:hidden}
   body.bloqueado>:not(.lj-portao):not(script){visibility:hidden}
   .lj-cartao{margin:auto;width:min(360px,100%);background:#fff;border-radius:14px;padding:28px 24px;display:flex;flex-direction:column;gap:14px;text-align:center}
   .lj-cartao h2{color:var(--azul-escuro);font-weight:900}
@@ -180,7 +200,7 @@
   @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
-<body class="bloqueado carregando">
+<body class="bloqueado">
 
 <!-- ===== Tela de login ===== -->
 <div class="lj-portao">
@@ -191,7 +211,6 @@
     <label class="lj-campo"><span>Senha</span><input id="lj-senha" type="password" autocomplete="current-password"></label>
     <div id="lj-portao-erro" role="alert"></div>
     <button type="submit" class="lj-btn" id="lj-entrar">Entrar</button>
-    <a href="https://karlosp1.github.io/Trollgianismo/trollgianismo-store.html">Não tenho conta</a>
     <a href="index.html">Voltar ao início</a>
   </form>
 </div>
@@ -312,6 +331,18 @@
   Kuidjers Lanches. Pagamentos somente pelo Trix.
 </footer>
 
+<!-- ===== Página do produto (tela cheia) ===== -->
+<section class="produto" id="produto" role="dialog" aria-modal="true" aria-labelledby="produto-nome" hidden>
+  <button type="button" class="produto-voltar" id="produto-voltar">&lsaquo; Voltar</button>
+  <div class="produto-foto" id="produto-foto"><img id="produto-img" alt=""></div>
+  <div class="produto-info">
+    <h2 id="produto-nome"></h2>
+    <div class="produto-preco" id="produto-preco"></div>
+    <p class="produto-desc" id="produto-desc"></p>
+    <button type="button" class="lj-btn" id="produto-comprar">Comprar</button>
+  </div>
+</section>
+
 <!-- ===== Loja ===== -->
 <button type="button" class="lj-barra" id="lj-barra" hidden><span id="lj-barra-texto"></span><span>Ver carrinho</span></button>
 <div class="lj-fundo" id="lj-fundo"></div>
@@ -328,6 +359,576 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape") corpo.classList.remove("menu-aberto"); });
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="loja.js"></script>
+<script>
+/* =====================================================================
+   Kuidjers Lanches: loja (carrinho, login, endereço, pagamento pelo Trix)
+   A aura e o preço são conferidos no Supabase (kuidjers-trix.sql).
+   ===================================================================== */
+(function () {
+  "use strict";
+
+  var SUPABASE_URL = "https://jkxhqtvugpbxplsswuut.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_X008-K40SDB9uSb7h1eS3w_9uTc11yl"; // chave pública
+
+  var sb = null;
+  try { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY); }
+  catch (e) {} // sem internet ou biblioteca bloqueada: a tela de login avisa
+
+  var STATUS = {
+    pago: "Pago", preparando: "Preparando", a_caminho: "Saiu para entrega",
+    entregue: "Entregue", cancelado: "Cancelado (aura devolvida)"
+  };
+  var CAMPOS = [
+    // id, rótulo, obrigatório, largura, autocomplete
+    ["nome", "Nome de quem recebe", true, 6, "name"],
+    ["telefone", "Telefone / WhatsApp", true, 3, "tel"],
+    ["cep", "CEP", true, 3, "postal-code"],
+    ["rua", "Rua", true, 4, "address-line1"],
+    ["numero", "Número", true, 2, "off"],
+    ["complemento", "Complemento", false, 3, "address-line2"],
+    ["bairro", "Bairro", true, 3, "off"],
+    ["cidade", "Cidade", true, 4, "address-level2"],
+    ["uf", "UF", true, 2, "address-level1"],
+    ["referencia", "Ponto de referência", false, 6, "off"],
+    ["observacao", "Observação sobre o pedido", false, 6, "off"]
+  ];
+
+  var usuario = null, saldo = null, admin = false;  // saldo = {aura, aura_obscura}
+  var produtos = {};          // id -> {nome, preco, moeda}
+  var carrinho = ler("kj_carrinho") || {};
+  var endereco = {};
+  var vista = "", relogio = null;
+
+  /* ---------- Utilidades ---------- */
+  function $(id) { return document.getElementById(id); }
+  function ler(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function valor(v, moeda) {
+    return Number(v).toLocaleString("pt-BR") + (moeda === "aura_obscura" ? " Aura Obscura" : " Aura");
+  }
+  function textoTotal(t) {
+    var partes = [];
+    if (t.aura || !t.aura_obscura) partes.push(valor(t.aura, "aura"));
+    if (t.aura_obscura) partes.push(valor(t.aura_obscura, "aura_obscura"));
+    return partes.join(" + ");
+  }
+  function el(tag, classe, texto) {
+    var e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+  function botao(texto, classe, acao) {
+    var b = el("button", classe, texto);
+    b.type = "button";
+    if (acao) b.addEventListener("click", acao);
+    return b;
+  }
+  function aviso(texto, tipo) { return el("p", "lj-aviso" + (tipo ? " " + tipo : ""), texto); }
+  function mensagem(erro) {
+    var m = (erro && erro.message) || String(erro);
+    if (/Invalid login credentials/i.test(m)) return "E-mail ou senha incorretos.";
+    if (/Email not confirmed/i.test(m)) return "Confirme seu e-mail antes de entrar (veja a caixa de entrada).";
+    if (/Failed to fetch|NetworkError/i.test(m)) return "Sem conexão. Verifique a internet e tente de novo.";
+    if (/kj_.*(does not exist|not find)|Could not find the (function|table)/i.test(m))
+      return "A loja ainda não foi configurada no Supabase (rode o kuidjers-trix.sql).";
+    return m;
+  }
+  function total() {
+    var t = { aura: 0, aura_obscura: 0 };
+    Object.keys(carrinho).forEach(function (id) {
+      var p = produtos[id];
+      if (p) t[p.moeda] += p.preco * carrinho[id];
+    });
+    return t;
+  }
+  function quantos() {
+    return Object.keys(carrinho).reduce(function (s, id) { return s + carrinho[id]; }, 0);
+  }
+
+  /* ---------- Carrinho ---------- */
+  function mudarQtd(id, delta) {
+    var q = Math.min(20, (carrinho[id] || 0) + delta);
+    if (q <= 0) delete carrinho[id]; else carrinho[id] = q;
+    guardar("kj_carrinho", carrinho);
+    atualizarContadores();
+  }
+  function atualizarContadores() {
+    var n = quantos();
+    $("lj-contador").textContent = n;
+    $("lj-barra").hidden = n === 0;
+    $("lj-barra-texto").textContent = n + (n === 1 ? " item · " : " itens · ") + textoTotal(total());
+    document.body.classList.toggle("com-barra", n > 0);
+  }
+
+  /* ---------- Painel ---------- */
+  function abrir(nome) {
+    vista = nome;
+    clearInterval(relogio);
+    if (!usuario) return mostrarPortao();
+    document.body.classList.remove("menu-aberto");
+    document.body.classList.add("painel-aberto");
+    desenhar();
+    if (nome === "pedidos") relogio = setInterval(function () { if (vista === "pedidos") listarPedidos(); }, 15000);
+    $("lj-fechar").focus();
+  }
+  function fechar() {
+    vista = "";
+    clearInterval(relogio);
+    document.body.classList.remove("painel-aberto");
+  }
+  function titulo(t) { $("lj-titulo").textContent = t; }
+  function corpo() { var c = $("lj-corpo"); c.textContent = ""; return c; }
+
+  function desenhar() {
+    ({ carrinho: verCarrinho, conta: verConta, entrega: verEntrega, revisar: verRevisar,
+       pedidos: verPedidos, adm: verAdm })[vista]();
+  }
+
+  function verCarrinho() {
+    titulo("Seu carrinho");
+    var c = corpo(), ids = Object.keys(carrinho).filter(function (i) { return produtos[i]; });
+    if (!ids.length) {
+      c.append(aviso("Seu carrinho está vazio."), botao("Ver o cardápio", "lj-btn", fechar));
+      return;
+    }
+    ids.forEach(function (id) {
+      var linha = el("div", "lj-item"), info = el("div"), qtd = el("div", "lj-qtd");
+      info.append(el("strong", "", produtos[id].nome), el("span", "", valor(produtos[id].preco * carrinho[id], produtos[id].moeda)));
+      var menos = botao("−", "", function () { mudarQtd(id, -1); desenhar(); });
+      var mais = botao("+", "", function () { mudarQtd(id, 1); desenhar(); });
+      menos.setAttribute("aria-label", "Tirar um");
+      mais.setAttribute("aria-label", "Colocar mais um");
+      qtd.append(menos, el("b", "", carrinho[id]), mais);
+      linha.append(info, qtd);
+      c.append(linha);
+    });
+    c.append(linhaTotal("Total", total()),
+      botao("Continuar", "lj-btn", function () { abrir("entrega"); }));
+  }
+
+  function linhaTotal(rotulo, t) {
+    var d = el("div", "lj-total");
+    d.append(el("span", "", rotulo), el("strong", "", textoTotal(t)));
+    return d;
+  }
+  function linhasSaldo(rotulo) {
+    var s = saldo || { aura: 0, aura_obscura: 0 }, d = el("div", "lj-saldos");
+    d.append(linhaTotal(rotulo + " (Aura)", { aura: s.aura, aura_obscura: 0 }),
+      linhaTotal(rotulo + " (Obscura)", { aura: 0, aura_obscura: s.aura_obscura }));
+    if (!s.aura_obscura) d.lastChild.lastChild.textContent = valor(0, "aura_obscura");
+    return d;
+  }
+
+  function campo(id, rotulo, tipo, auto) {
+    var l = el("label", "lj-campo"), i = el("input");
+    i.id = "lj-" + id; i.name = id; i.type = tipo || "text";
+    if (auto) i.autocomplete = auto;
+    l.append(el("span", "", rotulo), i);
+    return l;
+  }
+
+  /* ---------- Tela de login ---------- */
+  function mostrarPortao(erroTexto) {
+    document.body.classList.remove("painel-aberto", "menu-aberto");
+    document.body.classList.add("bloqueado");
+    $("lj-portao-erro").textContent = "";
+    if (erroTexto) $("lj-portao-erro").append(aviso(erroTexto, "erro"));
+  }
+  function liberar() {
+    document.body.classList.remove("bloqueado");
+    $("lj-senha").value = "";
+  }
+  function entrar(e) {
+    e.preventDefault();
+    var email = $("lj-email").value.trim(), senha = $("lj-senha").value, b = $("lj-entrar");
+    if (!sb) return mostrarPortao("Não foi possível conectar. Recarregue a página.");
+    if (!email || !senha) return mostrarPortao("Preencha o e-mail e a senha.");
+    b.disabled = true;
+    sb.auth.signInWithPassword({ email: email, password: senha }).then(function (r) {
+      b.disabled = false;
+      if (r.error) return mostrarPortao(mensagem(r.error));
+      return iniciarSessao(r.data.session.user);
+    }).catch(function (erro) { b.disabled = false; mostrarPortao(mensagem(erro)); });
+  }
+  function iniciarSessao(u) {
+    usuario = u;
+    return carregarProdutos().then(carregarConta).then(liberar);
+  }
+
+  /* ---------- Conta ---------- */
+  function verConta() {
+    titulo("Sua conta");
+    var c = corpo();
+    c.append(el("p", "", usuario.email), linhasSaldo("Seu saldo"),
+      botao("Meus pedidos", "lj-btn", function () { abrir("pedidos"); }),
+      botao("Sair da conta", "lj-btn claro", sair));
+  }
+  function sair() { sb.auth.signOut({ scope: "local" }); }
+
+  function carregarConta() {
+    if (!usuario) return Promise.resolve();
+    return Promise.all([sb.rpc("kj_minha_aura"), sb.rpc("kj_eh_admin")]).then(function (r) {
+      saldo = !r[0].error && r[0].data ? r[0].data : null;
+      admin = r[1].data === true;
+      $("lj-menu-adm").hidden = !admin;
+      mostrarSaldo();
+    });
+  }
+  function mostrarSaldo() {
+    $("lj-conta").textContent = saldo ? valor(saldo.aura, "aura") : "Conta";
+  }
+
+  /* ---------- Entrega ---------- */
+  function verEntrega() {
+    titulo("Onde entregar");
+    var c = corpo(), f = el("form", "lj-form lj-grade"), estado = el("div", "c6");
+    CAMPOS.forEach(function (d) {
+      var l = campo(d[0], d[1] + (d[2] ? "" : " (opcional)"), d[0] === "telefone" ? "tel" : "text", d[4]);
+      l.classList.add("c" + d[3]);
+      var i = l.querySelector("input");
+      i.value = endereco[d[0]] || "";
+      i.required = d[2];
+      i.maxLength = d[0] === "uf" ? 2 : 200;
+      if (d[0] === "cep") { i.inputMode = "numeric"; i.pattern = "\\d{5}-?\\d{3}"; i.title = "8 números"; }
+      if (d[0] === "telefone") { i.pattern = "[0-9()+\\-\\s]{8,20}"; i.title = "Telefone com DDD"; }
+      i.addEventListener("input", function () { endereco[d[0]] = i.value; });
+      if (d[0] === "cep") i.addEventListener("change", function () { buscarCep(i.value, estado); });
+      f.append(l);
+    });
+    var ok = el("button", "lj-btn c6", "Revisar pedido"); ok.type = "submit";
+    f.append(estado, ok);
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var falta = null;
+      CAMPOS.forEach(function (d) {
+        endereco[d[0]] = $("lj-" + d[0]).value.trim();
+        if (d[2] && !endereco[d[0]] && !falta) falta = d;
+      });
+      if (falta) { estado.textContent = ""; estado.append(aviso("Preencha: " + falta[1], "erro")); return; }
+      endereco.uf = endereco.uf.toUpperCase();
+      abrir("revisar");
+    });
+    c.append(f);
+
+    // preenche com o endereço do último pedido
+    if (!endereco.rua && usuario) {
+      sb.from("kj_compras").select("endereco").eq("user_id", usuario.id)
+        .order("id", { ascending: false }).limit(1).then(function (r) {
+          if (!r.data || !r.data[0] || vista !== "entrega") return;
+          CAMPOS.forEach(function (d) {
+            var i = $("lj-" + d[0]);
+            if (i && !i.value && d[0] !== "observacao") i.value = endereco[d[0]] = r.data[0].endereco[d[0]] || "";
+          });
+        });
+    }
+  }
+
+  function buscarCep(valor, estado) {
+    var cep = valor.replace(/\D/g, "");
+    estado.textContent = "";
+    if (cep.length !== 8) return;
+    fetch("https://viacep.com.br/ws/" + cep + "/json/").then(function (r) { return r.json(); }).then(function (d) {
+      if (d.erro) return estado.append(aviso("CEP não encontrado. Preencha o endereço à mão.", "erro"));
+      var mapa = { rua: d.logradouro, bairro: d.bairro, cidade: d.localidade, uf: d.uf };
+      Object.keys(mapa).forEach(function (k) {
+        var i = $("lj-" + k);
+        if (i && mapa[k]) i.value = endereco[k] = mapa[k];
+      });
+    }).catch(function () {}); // sem o ViaCEP a pessoa preenche à mão
+  }
+
+  function textoEndereco(e) {
+    return [e.nome + " · " + e.telefone,
+      e.rua + ", " + e.numero + (e.complemento ? " (" + e.complemento + ")" : ""),
+      e.bairro + " · " + e.cidade + "/" + e.uf + " · CEP " + e.cep,
+      e.referencia ? "Referência: " + e.referencia : "",
+      e.observacao ? "Observação: " + e.observacao : ""].filter(Boolean).join("\n");
+  }
+
+  /* ---------- Revisar e pagar ---------- */
+  function verRevisar() {
+    titulo("Confirmar pagamento");
+    var c = corpo(), estado = el("div"), t = total();
+    Object.keys(carrinho).forEach(function (id) {
+      if (produtos[id]) c.append(el("p", "", carrinho[id] + "x " + produtos[id].nome));
+    });
+    c.append(el("p", "lj-endereco", textoEndereco(endereco)),
+      botao("Mudar endereço", "lj-btn claro", function () { abrir("entrega"); }),
+      linhaTotal("Total", t), linhasSaldo("Seu saldo"));
+    var pagar = botao("Pagar com Trix", "lj-btn", function () { pagarAgora(t, pagar, estado); });
+    if (!saldo) {
+      pagar.disabled = true;
+      estado.append(aviso("Não consegui ler a aura dessa conta. Abra o Trollgianismo Store uma vez e recarregue.", "erro"));
+    } else {
+      var falta = { aura: Math.max(0, t.aura - saldo.aura), aura_obscura: Math.max(0, t.aura_obscura - saldo.aura_obscura) };
+      if (falta.aura || falta.aura_obscura) {
+        pagar.disabled = true;
+        estado.append(aviso("Saldo insuficiente: faltam " + textoTotal(falta) + ".", "erro"));
+      }
+    }
+    c.append(estado, pagar);
+  }
+
+  function chaveDoPedido() {
+    // a mesma compra usa a mesma chave: se a internet cair, não cobra duas vezes
+    var assinatura = usuario.id + JSON.stringify(carrinho), p = ler("kj_pendente");
+    if (!p || p.assinatura !== assinatura) {
+      p = { assinatura: assinatura, chave: crypto.randomUUID() };
+      guardar("kj_pendente", p);
+    }
+    return p.chave;
+  }
+
+  function pagarAgora(t, btn, estado) {
+    var chave = chaveDoPedido();
+    var itens = Object.keys(carrinho).filter(function (i) { return produtos[i]; })
+      .map(function (i) { return { id: i, qtd: carrinho[i] }; });
+    btn.disabled = true; btn.textContent = "Processando pagamento...";
+    estado.textContent = "";
+
+    sb.rpc("kj_pagar", { p_chave: chave, p_itens: itens, p_endereco: endereco,
+                         p_aura_vista: t.aura, p_obscura_vista: t.aura_obscura })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        var d = r.data;
+        if (d.ok) return carregarConta().then(function () { sucesso(d.pedido); });
+        return carregarProdutos().then(carregarConta).then(function () {
+          desenhar();
+          if (d.erro === "preco")
+            $("lj-corpo").prepend(aviso("Os preços mudaram. Confira o novo total antes de pagar.", "erro"));
+        });
+      })
+      .catch(function (erro) {
+        // a resposta pode ter se perdido: confere no banco se o pedido foi pago
+        return sb.from("kj_compras").select("*").eq("chave", chave).eq("user_id", usuario.id).then(function (r) {
+          if (r.data && r.data[0]) return carregarConta().then(function () { sucesso(r.data[0]); });
+          falhou(erro);
+        }, function () { falhou(erro); });
+      });
+
+    function falhou(erro) {
+      btn.disabled = false; btn.textContent = "Tentar pagar de novo";
+      estado.textContent = "";
+      estado.append(aviso(mensagem(erro), "erro"));
+    }
+  }
+
+  function totalDe(p) { return { aura: Number(p.total_aura), aura_obscura: Number(p.total_obscura) }; }
+
+  function sucesso(pedido) {
+    carrinho = {}; guardar("kj_carrinho", carrinho); guardar("kj_pendente", null);
+    atualizarContadores();
+    vista = "recibo";
+    document.body.classList.add("painel-aberto");
+    titulo("Pagamento aprovado");
+    var c = corpo(), selo = el("div", "lj-ok");
+    selo.append(el("strong", "", "Pedido #" + pedido.id + " pago"), el("span", "", textoTotal(totalDe(pedido))));
+    c.append(selo, el("p", "lj-endereco", textoEndereco(pedido.endereco)),
+      linhasSaldo("Saldo restante"),
+      botao("Acompanhar pedido", "lj-btn", function () { abrir("pedidos"); }));
+  }
+
+  /* ---------- Meus pedidos ---------- */
+  function cartaoPedido(p) {
+    var d = el("article", "lj-pedido"), topo = el("div", "lj-pedido-topo");
+    topo.append(el("strong", "", "Pedido #" + p.id), el("span", "lj-status " + p.status, STATUS[p.status] || p.status));
+    d.append(topo,
+      el("small", "", new Date(p.criado_em).toLocaleString("pt-BR")),
+      el("p", "", p.itens.map(function (i) { return i.qtd + "x " + i.nome; }).join(", ")),
+      el("p", "", "Total: " + textoTotal(totalDe(p))));
+    return d;
+  }
+
+  function verPedidos() {
+    titulo("Meus pedidos");
+    var c = corpo();
+    c.append(aviso("Carregando..."));
+    listarPedidos();
+  }
+
+  function listarPedidos() {
+    if (!usuario) return;
+    sb.from("kj_compras").select("*").eq("user_id", usuario.id).order("id", { ascending: false }).limit(30).then(function (r) {
+      if (vista !== "pedidos") return;
+      var c = corpo();
+      if (r.error) return c.append(aviso(mensagem(r.error), "erro"));
+      if (!r.data.length) return c.append(aviso("Você ainda não fez nenhum pedido."));
+      r.data.forEach(function (p) { c.append(cartaoPedido(p)); });
+      carregarConta(); // um cancelamento devolve a aura
+    });
+  }
+
+  /* ---------- Painel ADM ---------- */
+  function verAdm() {
+    titulo("Painel ADM");
+    var c = corpo();
+    if (!admin) return c.append(aviso("Somente o administrador."));
+    var lista = el("div");
+    c.append(el("h3", "", "Pedidos recebidos"), botao("Atualizar lista", "lj-btn claro", listar), lista);
+    listar();
+
+    function listar() {
+      sb.from("kj_compras").select("*").order("id", { ascending: false }).limit(50).then(function (r) {
+        lista.textContent = "";
+        if (r.error) return lista.append(aviso(mensagem(r.error), "erro"));
+        if (!r.data.length) return lista.append(aviso("Nenhum pedido ainda."));
+        r.data.forEach(function (p) {
+          var d = cartaoPedido(p);
+          d.append(el("p", "lj-endereco", textoEndereco(p.endereco)));
+          if (p.status !== "entregue" && p.status !== "cancelado") {
+            var s = el("select");
+            s.setAttribute("aria-label", "Mudar status do pedido " + p.id);
+            Object.keys(STATUS).forEach(function (k) {
+              var o = el("option", "", k === "cancelado" ? "Cancelar e devolver aura" : STATUS[k]);
+              o.value = k; o.selected = k === p.status; s.append(o);
+            });
+            s.addEventListener("change", function () {
+              if (s.value === "cancelado" && !confirm("Cancelar o pedido #" + p.id + " e devolver a aura?")) {
+                s.value = p.status; return;
+              }
+              sb.rpc("kj_status", { p_pedido: p.id, p_status: s.value }).then(function (r) {
+                if (r.error) alert(mensagem(r.error));
+                listar(); carregarConta();
+              });
+            });
+            d.append(s);
+          }
+          lista.append(d);
+        });
+      });
+    }
+  }
+
+  /* ---------- Início ---------- */
+  function carregarProdutos() {
+    if (!sb) return Promise.resolve();
+    return sb.from("kj_cardapio").select("*").then(function (r) {
+      if (r.error || !r.data) return;
+      r.data.forEach(function (p) {
+        var linha = document.querySelector('tr[data-id="' + p.id + '"]');
+        if (!linha) return;
+        produtos[p.id] = { nome: p.nome, preco: Number(p.preco), moeda: p.moeda };
+        linha.querySelector(".preco").textContent = valor(p.preco, p.moeda);
+        var b = linha.querySelector(".lj-comprar");
+        b.disabled = !p.ativo;
+        b.textContent = p.ativo ? "Comprar" : "Esgotado";
+        if (!p.ativo) { delete produtos[p.id]; delete carrinho[p.id]; }
+      });
+      atualizarContadores();
+    });
+  }
+
+  // enquanto o Supabase não responde, usa os preços que estão escritos na página
+  document.querySelectorAll("tr[data-id]").forEach(function (linha) {
+    var id = linha.dataset.id;
+    produtos[id] = {
+      nome: linha.querySelector(".item-nome").textContent,
+      preco: Number(linha.querySelector(".preco").textContent.replace(/\D/g, "")),
+      moeda: "aura"
+    };
+    var b = linha.querySelector(".lj-comprar");
+    b.addEventListener("click", function () {
+      mudarQtd(id, 1);
+      b.textContent = "Adicionado";
+      setTimeout(function () { b.textContent = "Comprar"; }, 900);
+    });
+  });
+  Object.keys(carrinho).forEach(function (id) { if (!produtos[id]) delete carrinho[id]; });
+
+  $("lj-abrir").addEventListener("click", function () { abrir("carrinho"); });
+  $("lj-barra").addEventListener("click", function () { abrir("carrinho"); });
+  $("lj-conta").addEventListener("click", function () { abrir("conta"); });
+  $("lj-menu-pedidos").addEventListener("click", function () { abrir("pedidos"); });
+  $("lj-menu-adm").addEventListener("click", function () { abrir("adm"); });
+  $("lj-fechar").addEventListener("click", fechar);
+  $("lj-fundo").addEventListener("click", fechar);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") fechar(); });
+
+  $("lj-menu-sair").addEventListener("click", sair);
+  $("lj-form-login").addEventListener("submit", entrar);
+
+  atualizarContadores();
+  if (!sb) return mostrarPortao("Não foi possível conectar. Recarregue a página.");
+  sb.auth.getSession().then(function (r) {
+    if (!r.data.session) return mostrarPortao();
+    return iniciarSessao(r.data.session.user);
+  }).catch(function (erro) { mostrarPortao(mensagem(erro)); });
+  sb.auth.onAuthStateChange(function (evento) {
+    if (evento !== "SIGNED_OUT") return;
+    // apaga da tela e do aparelho tudo que era da pessoa
+    usuario = null; saldo = null; admin = false; endereco = {}; carrinho = {};
+    guardar("kj_carrinho", carrinho); guardar("kj_pendente", null);
+    $("lj-corpo").textContent = "";
+    $("lj-email").value = $("lj-senha").value = "";
+    $("lj-menu-adm").hidden = true;
+    clearInterval(relogio); vista = "";
+    mostrarSaldo(); atualizarContadores(); mostrarPortao();
+  });
+})();
+</script>
+<script>
+/* Página do produto: toque no nome ou na foto. O botão "voltar" do celular também fecha. */
+(function () {
+  var tela = document.getElementById("produto");
+  var img = document.getElementById("produto-img");
+  var comprar = document.getElementById("produto-comprar");
+  var abriuPorToque = false;
+  var linha = null;
+
+  img.onerror = function () { img.style.display = "none"; };
+
+  function desenhar() {
+    var original = linha.querySelector(".lj-comprar");
+    var src = linha.querySelector(".miniatura img").getAttribute("src");
+    if (img.getAttribute("src") !== src) { img.style.display = ""; img.src = src; }
+    img.alt = linha.querySelector(".item-nome").textContent;
+    document.getElementById("produto-foto").className = "produto-foto " + linha.querySelector(".miniatura").classList[1];
+    document.getElementById("produto-nome").textContent = linha.querySelector(".item-nome").textContent;
+    document.getElementById("produto-preco").textContent = linha.querySelector(".preco").textContent;
+    document.getElementById("produto-desc").textContent = linha.querySelector(".item-desc").textContent;
+    comprar.textContent = original.textContent;
+    comprar.disabled = original.disabled;
+  }
+
+  function atualizar() {
+    var id = location.hash.indexOf("#produto-") === 0 ? location.hash.slice(9) : "";
+    linha = null;
+    document.querySelectorAll("tr[data-id]").forEach(function (tr) { if (tr.dataset.id === id) linha = tr; });
+    tela.hidden = !linha;
+    document.body.classList.toggle("produto-aberto", !!linha);
+    if (linha) { desenhar(); tela.scrollTop = 0; }
+    else abriuPorToque = false;
+  }
+
+  function fechar() {
+    if (abriuPorToque) history.back();
+    else { history.replaceState(null, "", location.pathname + location.search); atualizar(); }
+  }
+
+  document.querySelectorAll("tr[data-id]").forEach(function (tr) {
+    [tr.querySelector(".item-nome"), tr.querySelector(".miniatura")].forEach(function (alvo) {
+      var a = document.createElement("a");
+      a.href = "#produto-" + tr.dataset.id;
+      a.setAttribute("aria-label", "Ver " + tr.querySelector(".item-nome").textContent);
+      while (alvo.firstChild) a.appendChild(alvo.firstChild);
+      alvo.appendChild(a);
+      a.addEventListener("click", function () { abriuPorToque = true; });
+    });
+  });
+
+  // usa o mesmo botão Comprar da lista, e acompanha preço e estado dele
+  comprar.addEventListener("click", function () { if (linha) linha.querySelector(".lj-comprar").click(); });
+  new MutationObserver(function () { if (linha) desenhar(); })
+    .observe(document.querySelector(".tabela tbody"), { subtree: true, childList: true, attributes: true, characterData: true });
+
+  document.getElementById("produto-voltar").addEventListener("click", fechar);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && linha && !document.body.classList.contains("painel-aberto")) fechar();
+  }, true);
+  window.addEventListener("hashchange", atualizar);
+  atualizar();
+})();
+</script>
 </body>
 </html>
