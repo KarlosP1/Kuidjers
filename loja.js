@@ -1,6 +1,6 @@
 /* =====================================================================
-   Kuidjers Lanches: loja (carrinho, conta, endereço, pagamento em trix)
-   O saldo e o preço são conferidos no Supabase (kuidjers-trix.sql).
+   Kuidjers Lanches: loja (carrinho, login, endereço, pagamento pelo Trix)
+   A aura e o preço são conferidos no Supabase (kuidjers-trix.sql).
    ===================================================================== */
 (function () {
   "use strict";
@@ -12,7 +12,7 @@
 
   var STATUS = {
     pago: "Pago", preparando: "Preparando", a_caminho: "Saiu para entrega",
-    entregue: "Entregue", cancelado: "Cancelado (trix devolvidos)"
+    entregue: "Entregue", cancelado: "Cancelado (aura devolvida)"
   };
   var CAMPOS = [
     // id, rótulo, obrigatório, largura, autocomplete
@@ -29,8 +29,8 @@
     ["observacao", "Observação sobre o pedido", false, 6, "off"]
   ];
 
-  var usuario = null, saldo = null, admin = false;
-  var produtos = {};          // id -> {nome, preco}
+  var usuario = null, saldo = null, admin = false;  // saldo = {aura, aura_obscura}
+  var produtos = {};          // id -> {nome, preco, moeda}
   var carrinho = ler("kj_carrinho") || {};
   var endereco = {};
   var vista = "", relogio = null;
@@ -39,8 +39,14 @@
   function $(id) { return document.getElementById(id); }
   function ler(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  function trix(v) {
-    return Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " trix";
+  function valor(v, moeda) {
+    return Number(v).toLocaleString("pt-BR") + (moeda === "aura_obscura" ? " Aura Obscura" : " Aura");
+  }
+  function textoTotal(t) {
+    var partes = [];
+    if (t.aura || !t.aura_obscura) partes.push(valor(t.aura, "aura"));
+    if (t.aura_obscura) partes.push(valor(t.aura_obscura, "aura_obscura"));
+    return partes.join(" + ");
   }
   function el(tag, classe, texto) {
     var e = document.createElement(tag);
@@ -59,16 +65,18 @@
     var m = (erro && erro.message) || String(erro);
     if (/Invalid login credentials/i.test(m)) return "E-mail ou senha incorretos.";
     if (/Email not confirmed/i.test(m)) return "Confirme seu e-mail antes de entrar (veja a caixa de entrada).";
-    if (/already registered/i.test(m)) return "Esse e-mail já tem conta. Use Entrar.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Sem conexão. Verifique a internet e tente de novo.";
     if (/kj_.*(does not exist|not find)|Could not find the (function|table)/i.test(m))
       return "A loja ainda não foi configurada no Supabase (rode o kuidjers-trix.sql).";
     return m;
   }
   function total() {
-    return Math.round(Object.keys(carrinho).reduce(function (s, id) {
-      return s + (produtos[id] ? produtos[id].preco * carrinho[id] : 0);
-    }, 0) * 100) / 100;
+    var t = { aura: 0, aura_obscura: 0 };
+    Object.keys(carrinho).forEach(function (id) {
+      var p = produtos[id];
+      if (p) t[p.moeda] += p.preco * carrinho[id];
+    });
+    return t;
   }
   function quantos() {
     return Object.keys(carrinho).reduce(function (s, id) { return s + carrinho[id]; }, 0);
@@ -85,7 +93,7 @@
     var n = quantos();
     $("lj-contador").textContent = n;
     $("lj-barra").hidden = n === 0;
-    $("lj-barra-texto").textContent = n + (n === 1 ? " item · " : " itens · ") + trix(total());
+    $("lj-barra-texto").textContent = n + (n === 1 ? " item · " : " itens · ") + textoTotal(total());
     document.body.classList.toggle("com-barra", n > 0);
   }
 
@@ -93,6 +101,7 @@
   function abrir(nome) {
     vista = nome;
     clearInterval(relogio);
+    if (!usuario) return mostrarPortao();
     document.body.classList.remove("menu-aberto");
     document.body.classList.add("painel-aberto");
     desenhar();
@@ -121,7 +130,7 @@
     }
     ids.forEach(function (id) {
       var linha = el("div", "lj-item"), info = el("div"), qtd = el("div", "lj-qtd");
-      info.append(el("strong", "", produtos[id].nome), el("span", "", trix(produtos[id].preco * carrinho[id])));
+      info.append(el("strong", "", produtos[id].nome), el("span", "", valor(produtos[id].preco * carrinho[id], produtos[id].moeda)));
       var menos = botao("−", "", function () { mudarQtd(id, -1); desenhar(); });
       var mais = botao("+", "", function () { mudarQtd(id, 1); desenhar(); });
       menos.setAttribute("aria-label", "Tirar um");
@@ -131,12 +140,19 @@
       c.append(linha);
     });
     c.append(linhaTotal("Total", total()),
-      botao("Continuar", "lj-btn", function () { abrir(usuario ? "entrega" : "conta"); }));
+      botao("Continuar", "lj-btn", function () { abrir("entrega"); }));
   }
 
-  function linhaTotal(rotulo, valor) {
+  function linhaTotal(rotulo, t) {
     var d = el("div", "lj-total");
-    d.append(el("span", "", rotulo), el("strong", "", trix(valor)));
+    d.append(el("span", "", rotulo), el("strong", "", textoTotal(t)));
+    return d;
+  }
+  function linhasSaldo(rotulo) {
+    var s = saldo || { aura: 0, aura_obscura: 0 }, d = el("div", "lj-saldos");
+    d.append(linhaTotal(rotulo + " (Aura)", { aura: s.aura, aura_obscura: 0 }),
+      linhaTotal(rotulo + " (Obscura)", { aura: 0, aura_obscura: s.aura_obscura }));
+    if (!s.aura_obscura) d.lastChild.lastChild.textContent = valor(0, "aura_obscura");
     return d;
   }
 
@@ -148,64 +164,55 @@
     return l;
   }
 
-  /* ---------- Conta ---------- */
-  function verConta() {
-    var c = corpo();
-    if (usuario) {
-      titulo("Sua conta");
-      c.append(el("p", "", usuario.email),
-        linhaTotal("Seu saldo", saldo || 0),
-        botao("Meus pedidos", "lj-btn", function () { abrir("pedidos"); }),
-        botao("Sair da conta", "lj-btn claro", function () {
-          sb.auth.signOut({ scope: "local" });
-        }));
-      return;
-    }
-    titulo("Entrar ou criar conta");
-    var f = el("form", "lj-form"), erro = el("div");
-    f.append(campo("email", "E-mail", "email", "email"), campo("senha", "Senha (mínimo 6)", "password", "current-password"));
-    var entrar = el("button", "lj-btn", "Entrar"); entrar.type = "submit";
-    var criar = botao("Criar conta nova", "lj-btn claro", function () { autenticar(true); });
-    f.append(erro, entrar, criar);
-    f.addEventListener("submit", function (e) { e.preventDefault(); autenticar(false); });
-    c.append(aviso("Já tem conta no Trollgianismo? Use o mesmo e-mail e senha."), f);
-
-    function autenticar(novo) {
-      var dados = { email: $("lj-email").value.trim(), password: $("lj-senha").value };
-      erro.textContent = "";
-      if (!sb) return erro.append(aviso("Não foi possível conectar. Recarregue a página.", "erro"));
-      if (!dados.email || dados.password.length < 6)
-        return erro.append(aviso("Preencha o e-mail e uma senha com 6 caracteres ou mais.", "erro"));
-      entrar.disabled = criar.disabled = true;
-      if (novo) dados.options = { emailRedirectTo: location.href.split("#")[0] };
-      (novo ? sb.auth.signUp(dados) : sb.auth.signInWithPassword(dados)).then(function (r) {
-        entrar.disabled = criar.disabled = false;
-        if (r.error) return erro.append(aviso(mensagem(r.error), "erro"));
-        if (!r.data.session) return erro.append(aviso("Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre."));
-        carregarConta(r.data.session.user).then(function () {
-          abrir(quantos() ? "entrega" : "conta");
-        });
-      }).catch(function (e) {
-        entrar.disabled = criar.disabled = false;
-        erro.append(aviso(mensagem(e), "erro"));
-      });
-    }
+  /* ---------- Tela de login ---------- */
+  function mostrarPortao(erroTexto) {
+    document.body.classList.remove("painel-aberto", "menu-aberto", "carregando");
+    document.body.classList.add("bloqueado");
+    $("lj-portao-erro").textContent = "";
+    if (erroTexto) $("lj-portao-erro").append(aviso(erroTexto, "erro"));
+  }
+  function liberar() {
+    document.body.classList.remove("bloqueado", "carregando");
+    $("lj-senha").value = "";
+  }
+  function entrar(e) {
+    e.preventDefault();
+    var email = $("lj-email").value.trim(), senha = $("lj-senha").value, b = $("lj-entrar");
+    if (!sb) return mostrarPortao("Não foi possível conectar. Recarregue a página.");
+    if (!email || !senha) return mostrarPortao("Preencha o e-mail e a senha.");
+    b.disabled = true;
+    sb.auth.signInWithPassword({ email: email, password: senha }).then(function (r) {
+      b.disabled = false;
+      if (r.error) return mostrarPortao(mensagem(r.error));
+      return iniciarSessao(r.data.session.user);
+    }).catch(function (erro) { b.disabled = false; mostrarPortao(mensagem(erro)); });
+  }
+  function iniciarSessao(u) {
+    usuario = u;
+    return carregarProdutos().then(carregarConta).then(liberar);
   }
 
-  function carregarConta(u) {
-    usuario = u; saldo = null; admin = false;
-    $("lj-menu-adm").hidden = true;
-    mostrarSaldo();
-    if (!u) return Promise.resolve();
-    return Promise.all([sb.rpc("kj_meu_saldo"), sb.rpc("kj_eh_admin")]).then(function (r) {
-      if (!r[0].error) saldo = Number(r[0].data);
+  /* ---------- Conta ---------- */
+  function verConta() {
+    titulo("Sua conta");
+    var c = corpo();
+    c.append(el("p", "", usuario.email), linhasSaldo("Seu saldo"),
+      botao("Meus pedidos", "lj-btn", function () { abrir("pedidos"); }),
+      botao("Sair da conta", "lj-btn claro", sair));
+  }
+  function sair() { sb.auth.signOut({ scope: "local" }); }
+
+  function carregarConta() {
+    if (!usuario) return Promise.resolve();
+    return Promise.all([sb.rpc("kj_minha_aura"), sb.rpc("kj_eh_admin")]).then(function (r) {
+      saldo = !r[0].error && r[0].data ? r[0].data : null;
       admin = r[1].data === true;
       $("lj-menu-adm").hidden = !admin;
       mostrarSaldo();
     });
   }
   function mostrarSaldo() {
-    $("lj-conta").textContent = usuario ? (saldo === null ? "Conta" : trix(saldo)) : "Entrar";
+    $("lj-conta").textContent = saldo ? valor(saldo.aura, "aura") : "Conta";
   }
 
   /* ---------- Entrega ---------- */
@@ -242,7 +249,7 @@
 
     // preenche com o endereço do último pedido
     if (!endereco.rua && usuario) {
-      sb.from("kj_pedidos").select("endereco").eq("user_id", usuario.id)
+      sb.from("kj_compras").select("endereco").eq("user_id", usuario.id)
         .order("id", { ascending: false }).limit(1).then(function (r) {
           if (!r.data || !r.data[0] || vista !== "entrega") return;
           CAMPOS.forEach(function (d) {
@@ -278,22 +285,23 @@
   /* ---------- Revisar e pagar ---------- */
   function verRevisar() {
     titulo("Confirmar pagamento");
-    var c = corpo(), estado = el("div"), t = total(), falta = t - (saldo || 0);
+    var c = corpo(), estado = el("div"), t = total();
     Object.keys(carrinho).forEach(function (id) {
       if (produtos[id]) c.append(el("p", "", carrinho[id] + "x " + produtos[id].nome));
     });
     c.append(el("p", "lj-endereco", textoEndereco(endereco)),
       botao("Mudar endereço", "lj-btn claro", function () { abrir("entrega"); }),
-      linhaTotal("Total", t), linhaTotal("Seu saldo", saldo || 0));
-    var pagar = botao("Pagar " + trix(t), "lj-btn", function () { pagarAgora(t, pagar, estado); });
-    if (saldo === null) {
+      linhaTotal("Total", t), linhasSaldo("Seu saldo"));
+    var pagar = botao("Pagar com Trix", "lj-btn", function () { pagarAgora(t, pagar, estado); });
+    if (!saldo) {
       pagar.disabled = true;
-      estado.append(aviso("Não consegui ler seu saldo. Recarregue a página.", "erro"));
-    } else if (falta > 0.004) {
-      pagar.disabled = true;
-      estado.append(aviso("Saldo insuficiente: faltam " + trix(falta) + ". Peça trix ao administrador.", "erro"));
+      estado.append(aviso("Não consegui ler a aura dessa conta. Abra o Trollgianismo Store uma vez e recarregue.", "erro"));
     } else {
-      estado.append(aviso("Depois do pagamento você terá " + trix(saldo - t) + "."));
+      var falta = { aura: Math.max(0, t.aura - saldo.aura), aura_obscura: Math.max(0, t.aura_obscura - saldo.aura_obscura) };
+      if (falta.aura || falta.aura_obscura) {
+        pagar.disabled = true;
+        estado.append(aviso("Saldo insuficiente: faltam " + textoTotal(falta) + ".", "erro"));
+      }
     }
     c.append(estado, pagar);
   }
@@ -315,21 +323,22 @@
     btn.disabled = true; btn.textContent = "Processando pagamento...";
     estado.textContent = "";
 
-    sb.rpc("kj_comprar", { p_chave: chave, p_itens: itens, p_endereco: endereco, p_total_visto: t })
+    sb.rpc("kj_pagar", { p_chave: chave, p_itens: itens, p_endereco: endereco,
+                         p_aura_vista: t.aura, p_obscura_vista: t.aura_obscura })
       .then(function (r) {
         if (r.error) throw r.error;
         var d = r.data;
-        if (d.ok) return sucesso(d.pedido, Number(d.saldo));
-        if (d.erro === "saldo") { saldo = Number(d.saldo); mostrarSaldo(); return desenhar(); }
-        return carregarProdutos().then(function () {
+        if (d.ok) return carregarConta().then(function () { sucesso(d.pedido); });
+        return carregarProdutos().then(carregarConta).then(function () {
           desenhar();
-          $("lj-corpo").prepend(aviso("Os preços mudaram. Confira o novo total antes de pagar.", "erro"));
+          if (d.erro === "preco")
+            $("lj-corpo").prepend(aviso("Os preços mudaram. Confira o novo total antes de pagar.", "erro"));
         });
       })
       .catch(function (erro) {
         // a resposta pode ter se perdido: confere no banco se o pedido foi pago
-        return sb.from("kj_pedidos").select("*").eq("chave", chave).eq("user_id", usuario.id).then(function (r) {
-          if (r.data && r.data[0]) return carregarConta(usuario).then(function () { sucesso(r.data[0], saldo); });
+        return sb.from("kj_compras").select("*").eq("chave", chave).eq("user_id", usuario.id).then(function (r) {
+          if (r.data && r.data[0]) return carregarConta().then(function () { sucesso(r.data[0]); });
           falhou(erro);
         }, function () { falhou(erro); });
       });
@@ -341,17 +350,18 @@
     }
   }
 
-  function sucesso(pedido, novoSaldo) {
-    saldo = novoSaldo; mostrarSaldo();
+  function totalDe(p) { return { aura: Number(p.total_aura), aura_obscura: Number(p.total_obscura) }; }
+
+  function sucesso(pedido) {
     carrinho = {}; guardar("kj_carrinho", carrinho); guardar("kj_pendente", null);
     atualizarContadores();
     vista = "recibo";
     document.body.classList.add("painel-aberto");
     titulo("Pagamento aprovado");
     var c = corpo(), selo = el("div", "lj-ok");
-    selo.append(el("strong", "", "Pedido #" + pedido.id + " pago"), el("span", "", trix(pedido.total)));
+    selo.append(el("strong", "", "Pedido #" + pedido.id + " pago"), el("span", "", textoTotal(totalDe(pedido))));
     c.append(selo, el("p", "lj-endereco", textoEndereco(pedido.endereco)),
-      linhaTotal("Saldo restante", saldo),
+      linhasSaldo("Saldo restante"),
       botao("Acompanhar pedido", "lj-btn", function () { abrir("pedidos"); }));
   }
 
@@ -362,30 +372,26 @@
     d.append(topo,
       el("small", "", new Date(p.criado_em).toLocaleString("pt-BR")),
       el("p", "", p.itens.map(function (i) { return i.qtd + "x " + i.nome; }).join(", ")),
-      el("p", "", "Total: " + trix(p.total)));
+      el("p", "", "Total: " + textoTotal(totalDe(p))));
     return d;
   }
 
   function verPedidos() {
     titulo("Meus pedidos");
     var c = corpo();
-    if (!usuario) {
-      c.append(aviso("Entre na sua conta para ver seus pedidos."), botao("Entrar", "lj-btn", function () { abrir("conta"); }));
-      return;
-    }
     c.append(aviso("Carregando..."));
     listarPedidos();
   }
 
   function listarPedidos() {
     if (!usuario) return;
-    sb.from("kj_pedidos").select("*").eq("user_id", usuario.id).order("id", { ascending: false }).limit(30).then(function (r) {
+    sb.from("kj_compras").select("*").eq("user_id", usuario.id).order("id", { ascending: false }).limit(30).then(function (r) {
       if (vista !== "pedidos") return;
       var c = corpo();
       if (r.error) return c.append(aviso(mensagem(r.error), "erro"));
       if (!r.data.length) return c.append(aviso("Você ainda não fez nenhum pedido."));
       r.data.forEach(function (p) { c.append(cartaoPedido(p)); });
-      carregarConta(usuario); // um cancelamento devolve trix
+      carregarConta(); // um cancelamento devolve a aura
     });
   }
 
@@ -394,31 +400,12 @@
     titulo("Painel ADM");
     var c = corpo();
     if (!admin) return c.append(aviso("Somente o administrador."));
-    var f = el("form", "lj-form"), estado = el("div"), lista = el("div");
-    var envia = el("button", "lj-btn", "Enviar trix"); envia.type = "submit";
-    var valor = campo("adm-valor", "Quantidade (negativo tira)", "number");
-    valor.querySelector("input").step = "0.01";
-    f.append(campo("adm-email", "E-mail da conta", "email"), valor, estado, envia);
-    f.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var email = $("lj-adm-email").value.trim(), v = Number($("lj-adm-valor").value);
-      estado.textContent = "";
-      if (!email || !v) return estado.append(aviso("Preencha o e-mail e a quantidade.", "erro"));
-      envia.disabled = true;
-      sb.rpc("kj_dar_trix", { p_email: email, p_valor: v }).then(function (r) {
-        envia.disabled = false;
-        if (r.error) return estado.append(aviso(mensagem(r.error), "erro"));
-        estado.append(aviso("Feito. Novo saldo dessa conta: " + trix(r.data)));
-        $("lj-adm-valor").value = "";
-        carregarConta(usuario);
-      });
-    });
-    c.append(el("h3", "", "Dar trix"), f, el("h3", "", "Pedidos recebidos"),
-      botao("Atualizar lista", "lj-btn claro", listar), lista);
+    var lista = el("div");
+    c.append(el("h3", "", "Pedidos recebidos"), botao("Atualizar lista", "lj-btn claro", listar), lista);
     listar();
 
     function listar() {
-      sb.from("kj_pedidos").select("*").order("id", { ascending: false }).limit(50).then(function (r) {
+      sb.from("kj_compras").select("*").order("id", { ascending: false }).limit(50).then(function (r) {
         lista.textContent = "";
         if (r.error) return lista.append(aviso(mensagem(r.error), "erro"));
         if (!r.data.length) return lista.append(aviso("Nenhum pedido ainda."));
@@ -429,16 +416,16 @@
             var s = el("select");
             s.setAttribute("aria-label", "Mudar status do pedido " + p.id);
             Object.keys(STATUS).forEach(function (k) {
-              var o = el("option", "", k === "cancelado" ? "Cancelar e devolver trix" : STATUS[k]);
+              var o = el("option", "", k === "cancelado" ? "Cancelar e devolver aura" : STATUS[k]);
               o.value = k; o.selected = k === p.status; s.append(o);
             });
             s.addEventListener("change", function () {
-              if (s.value === "cancelado" && !confirm("Cancelar o pedido #" + p.id + " e devolver os trix?")) {
+              if (s.value === "cancelado" && !confirm("Cancelar o pedido #" + p.id + " e devolver a aura?")) {
                 s.value = p.status; return;
               }
-              sb.rpc("kj_mudar_status", { p_pedido: p.id, p_status: s.value }).then(function (r) {
+              sb.rpc("kj_status", { p_pedido: p.id, p_status: s.value }).then(function (r) {
                 if (r.error) alert(mensagem(r.error));
-                listar(); carregarConta(usuario);
+                listar(); carregarConta();
               });
             });
             d.append(s);
@@ -452,13 +439,13 @@
   /* ---------- Início ---------- */
   function carregarProdutos() {
     if (!sb) return Promise.resolve();
-    return sb.from("kj_produtos").select("*").then(function (r) {
+    return sb.from("kj_cardapio").select("*").then(function (r) {
       if (r.error || !r.data) return;
       r.data.forEach(function (p) {
         var linha = document.querySelector('tr[data-id="' + p.id + '"]');
         if (!linha) return;
-        produtos[p.id] = { nome: p.nome, preco: Number(p.preco) };
-        linha.querySelector(".preco").textContent = trix(p.preco);
+        produtos[p.id] = { nome: p.nome, preco: Number(p.preco), moeda: p.moeda };
+        linha.querySelector(".preco").textContent = valor(p.preco, p.moeda);
         var b = linha.querySelector(".lj-comprar");
         b.disabled = !p.ativo;
         b.textContent = p.ativo ? "Comprar" : "Esgotado";
@@ -473,7 +460,8 @@
     var id = linha.dataset.id;
     produtos[id] = {
       nome: linha.querySelector(".item-nome").textContent,
-      preco: Number(linha.querySelector(".preco").textContent.replace(/[^\d,]/g, "").replace(",", "."))
+      preco: Number(linha.querySelector(".preco").textContent.replace(/\D/g, "")),
+      moeda: "aura"
     };
     var b = linha.querySelector(".lj-comprar");
     b.addEventListener("click", function () {
@@ -493,14 +481,24 @@
   $("lj-fundo").addEventListener("click", fechar);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") fechar(); });
 
+  $("lj-menu-sair").addEventListener("click", sair);
+  $("lj-form-login").addEventListener("submit", entrar);
+
   atualizarContadores();
-  carregarProdutos();
-  if (sb) {
-    sb.auth.getSession().then(function (r) {
-      return carregarConta(r.data.session ? r.data.session.user : null);
-    });
-    sb.auth.onAuthStateChange(function (evento) {
-      if (evento === "SIGNED_OUT") { endereco = {}; carregarConta(null); fechar(); }
-    });
-  }
+  if (!sb) return mostrarPortao("Não foi possível conectar. Recarregue a página.");
+  sb.auth.getSession().then(function (r) {
+    if (!r.data.session) return mostrarPortao();
+    return iniciarSessao(r.data.session.user);
+  }).catch(function (erro) { mostrarPortao(mensagem(erro)); });
+  sb.auth.onAuthStateChange(function (evento) {
+    if (evento !== "SIGNED_OUT") return;
+    // apaga da tela e do aparelho tudo que era da pessoa
+    usuario = null; saldo = null; admin = false; endereco = {}; carrinho = {};
+    guardar("kj_carrinho", carrinho); guardar("kj_pendente", null);
+    $("lj-corpo").textContent = "";
+    $("lj-email").value = $("lj-senha").value = "";
+    $("lj-menu-adm").hidden = true;
+    clearInterval(relogio); vista = "";
+    mostrarSaldo(); atualizarContadores(); mostrarPortao();
+  });
 })();
