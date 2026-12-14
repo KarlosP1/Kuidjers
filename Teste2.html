@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Teste2</title>
+	<style>
+		body {
+			font-family: system-ui;
+		}
+		.absolute-box {
+			position: absolute;
+			bottom: -4px;
+			left: 0px;
+			width: 16px;
+			height: 16px;
+			background: #4A3B8C;
+			border-radius: 9999px;
+			box-shadow: 0px 10px 15px #0000001A;
+		}
+		.absolute-text {
+			position: absolute;
+			top: -10px;
+			left: 16px;
+			color: #4A3B8C;
+			font-size: 12px;
+		}
+		.box {
+			width: 388px;
+			height: 8px;
+			background: #4A3B8C;
+			border-radius: 9999px;
+			margin-right: 10px;
+		}
+		.box2 {
+			width: 6px;
+			height: 6px;
+			background: #4A3B8C;
+			border-radius: 9999px;
+		}
+		.box3 {
+			flex: 1;
+			align-self: stretch;
+		}
+		.box4 {
+			width: 128px;
+			height: 4px;
+			background: #555555;
+			border-radius: 9999px;
+		}
+		.button {
+			flex-shrink: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #DED6F0;
+			border-radius: 9999px;
+			border: none;
+			padding: 8px 24px;
+			text-align: left;
+		}
+		.button2 {
+			flex-shrink: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #00000000;
+			border-radius: 9999px;
+			border: 1px solid #CCCCCC;
+			padding: 8px 25px;
+			text-align: left;
+		}
+		.button3 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			background: #5D4A96;
+			border-radius: 12px;
+			border: none;
+			padding-top: 15px;
+			padding-bottom: 15px;
+			margin-bottom: 32px;
+			margin-left: 24px;
+			margin-right: 24px;
+			text-align: left;
+		}
+		.column {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #00000000;
+			padding-top: 23px;
+		}
+		.column2 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			margin-bottom: 24px;
+			margin-left: 24px;
+			margin-right: 24px;
+			position: relative;
+		}
+		.column3 {
+			align-self: stretch;
+			align-items: flex-start;
+			margin-bottom: 32px;
+			margin-left: 24px;
+			margin-right: 24px;
+			position: relative;
+		}
+		.column4 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #00000000;
+			gap: 8px;
+		}
+		.column5 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #EFECEF;
+			border-radius: 16px;
+			padding-top: 24px;
+			padding-bottom: 24px;
+			padding-right: 24px;
+			margin-bottom: 32px;
+			margin-left: 24px;
+			margin-right: 24px;
+			gap: 16px;
+		}
+		.column6 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			background: #00000000;
+			margin-left: 24px;
+			gap: 12px;
+		}
+		.column7 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			background: #EFECEF;
+			border-radius: 16px;
+			padding-top: 20px;
+			padding-bottom: 20px;
+			padding-right: 20px;
+			margin-bottom: 7px;
+			margin-left: 24px;
+			margin-right: 24px;
+		}
+		.column8 {
+			align-self: stretch;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			background: #F9F9F9;
+			padding-top: 12px;
+			padding-bottom: 12px;
+			gap: 4px;
+		}
+		.column9 {
+			flex-shrink: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			background: #00000000;
+			padding-top: 6px;
+			padding-bottom: 6px;
+			gap: 8px;
+		}
+		.column10 {
+			flex-shrink: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			background: #DED6F0;
+			border-radius: 9999px;
+			padding: 4px 16px;
+			gap: 4px;
+		}
+		.contain {
+			display: flex;
+			flex-direction: column;
+			background: #FFFFFF;
+		}
+		.image {
+			width: 20px;
+			height: 20px;
+			object-fit: fill;
+		}
+		.image2 {
+			border-radius: 9999px;
+			width: 12px;
+			height: 28px;
+			object-fit: fill;
+		}
+		.input {
+			color: #1A1A1A;
+			font-size: 20px;
+			align-self: stretch;
+			background: #FFFFFF;
+			border-radius: 8px;
+			border: 2px solid #4A3B8C;
+			padding: 18px 16px;
+		}
+		.row-view {
+			align-self: stretch;
+			display: flex;
+			align-items: center;
+			background: #00000000;
+			margin-bottom: 24px;
+			margin-left: 24px;
+			margin-right: 24px;
+			gap: 12px;
+		}
+		.row-view2 {
+			align-self: stretch;
+			display: flex;
+			align-items: center;
+			background: #00000000;
+		}
+		.row-view3 {
+			align-self: stretch;
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			background: #00000000;
+		}
+		.row-view4 {
+			align-self: stretch;
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			background: #00000000;
+			margin-left: 20px;
+		}
+		.row-view5 {
+			align-self: stretch;
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			margin-left: 137px;
+			margin-right: 137px;
+		}
+		.text {
+			color: #1A1A1A;
+			font-size: 30px;
+			font-weight: bold;
+			margin-bottom: 12px;
+			margin-left: 24px;
+		}
+		.text2 {
+			color: #555555;
+			font-size: 16px;
+			margin-bottom: 24px;
+			margin-left: 24px;
+		}
+		.text3 {
+			color: #4A3B8C;
+			font-size: 16px;
+			font-weight: bold;
+		}
+		.text4 {
+			color: #555555;
+			font-size: 16px;
+		}
+		.text5 {
+			color: #1A1A1A;
+			font-size: 18px;
+		}
+		.text6 {
+			color: #FFFFFF;
+			font-size: 18px;
+			font-weight: bold;
+		}
+		.text7 {
+			color: #1A1A1A;
+			font-size: 20px;
+			font-weight: bold;
+			margin-left: 24px;
+		}
+		.text8 {
+			color: #1A1A1A;
+			font-size: 16px;
+			font-weight: bold;
+		}
+		.text9 {
+			color: #1A1A1A;
+			font-size: 24px;
+			font-weight: bold;
+			margin-bottom: 16px;
+			margin-left: 24px;
+		}
+		.text10 {
+			color: #1A1A1A;
+			font-size: 18px;
+			font-weight: bold;
+		}
+		.text11 {
+			color: #555555;
+			font-size: 14px;
+			margin-left: 20px;
+		}
+		.text12 {
+			color: #555555;
+			font-size: 12px;
+		}
+		.text13 {
+			color: #4A3B8C;
+			font-size: 12px;
+			font-weight: bold;
+		}
+		.view {
+			overflow: hidden;
+			align-self: stretch;
+			background: #F9F9F9;
+		}
+		.view2 {
+			align-self: stretch;
+			background: #E0E0E0;
+			border-radius: 9999px;
+			padding-top: 1px;
+			padding-bottom: 1px;
+		}
+	</style>
+</head>
+<body>
+		<div class="contain">
+		<div class="view">
+			<div class="column">
+				<span class="text" >
+					Simulador de crédito
+				</span>
+				<span class="text2" >
+					Somente simulação: não gera crédito nem dívida na sua conta. Valores de 100 a 50.000, em até 48 parcelas.
+				</span>
+				<div class="row-view">
+					<button class="button"
+						onclick="alert('Pressed!')"}>
+						<span class="text3" >
+							Aura
+						</span>
+					</button>
+					<button class="button2"
+						onclick="alert('Pressed!')"}>
+						<span class="text4" >
+							Aura Obscura
+						</span>
+					</button>
+				</div>
+				<div class="column2">
+					<span class="absolute-text" >
+						Quantidade desejada
+					</span>
+					<input
+						type="text"
+						placeholder="6000"
+						class="input"
+					/>
+				</div>
+				<div class="column3">
+					<div class="absolute-box">
+					</div>
+					<div class="column4">
+						<span class="text5" >
+							Parcelas: 2
+						</span>
+						<div class="view2">
+							<div class="row-view2">
+								<div class="box">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+								<div class="box3">
+								</div>
+								<div class="box2">
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+				<button class="button3"
+					onclick="alert('Pressed!')"}>
+					<span class="text6" >
+						Simular
+					</span>
+				</button>
+				<div class="column5">
+					<span class="text7" >
+						Resultado da simulação
+					</span>
+					<div class="column6">
+						<div class="row-view3">
+							<span class="text4" >
+								Valor
+							</span>
+							<span class="text8" >
+								6.000 Aura
+							</span>
+						</div>
+						<div class="row-view3">
+							<span class="text4" >
+								Parcelas
+							</span>
+							<span class="text8" >
+								2x de 3.136 Aura
+							</span>
+						</div>
+						<div class="row-view3">
+							<span class="text4" >
+								Total a pagar
+							</span>
+							<span class="text8" >
+								6.272 Aura
+							</span>
+						</div>
+						<div class="row-view3">
+							<span class="text4" >
+								Juros
+							</span>
+							<span class="text8" >
+								272 Aura
+							</span>
+						</div>
+						<div class="row-view3">
+							<span class="text4" >
+								Taxa
+							</span>
+							<span class="text8" >
+								2,99% ao mês
+							</span>
+						</div>
+					</div>
+				</div>
+				<span class="text9" >
+					Histórico de simulações
+				</span>
+				<div class="column7">
+					<div class="row-view4">
+						<span class="text10" >
+							6.000 Aura
+						</span>
+						<span class="text10" >
+							2x 3.136
+						</span>
+					</div>
+					<span class="text11" >
+						14/12/2026 12:12
+					</span>
+				</div>
+				<div class="column8">
+					<div class="row-view5">
+						<div class="column9">
+							<img
+								src="https://placehold.co/600x400.png?text=w:h" 
+								class="image"
+							/>
+							<span class="text12" >
+								Conta
+							</span>
+						</div>
+						<div class="column9">
+							<img
+								src="https://placehold.co/600x400.png?text=w:h" 
+								class="image"
+							/>
+							<span class="text12" >
+								TRIX
+							</span>
+						</div>
+						<div class="column9">
+							<img
+								src="https://placehold.co/600x400.png?text=w:h" 
+								class="image"
+							/>
+							<span class="text12" >
+								Cartões
+							</span>
+						</div>
+						<div class="column9">
+							<img
+								src="https://placehold.co/600x400.png?text=w:h" 
+								class="image"
+							/>
+							<span class="text12" >
+								Cofrinhos
+							</span>
+						</div>
+						<div class="column10">
+							<img
+								src="https://placehold.co/600x400.png?text=w:h" 
+								class="image2"
+							/>
+							<span class="text13" >
+								Crédito
+							</span>
+						</div>
+					</div>
+					<div class="box4">
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</body>
+</html>
